@@ -8,8 +8,28 @@ namespace Soenneker.StockFit.Runners.OpenApiClient.Utils;
 
 internal static class StockFitSpecification
 {
-    // Scalar embeds overlapping tier-specific documents. The "all" source contains the complete API.
     public static JsonObject Extract(string source)
+    {
+        JsonObject document = ReadDocument(source);
+        SeparateQueuedJob(document, "/api/company/economic-model");
+        SeparateQueuedJob(document, "/api/fund/exposure-model");
+        return document;
+    }
+
+    // The completed model has no required fields, so a queued job would match both success responses.
+    private static void SeparateQueuedJob(JsonObject document, string path)
+    {
+        JsonNode? responses = document["paths"]?[path]?["get"]?["responses"];
+        JsonNode? ready = responses?["200"]?["content"]?["application/json"]?["schema"];
+        JsonNode? queued = responses?["202"]?["content"]?["application/json"]?["schema"];
+        if (ready?["properties"]?["summary"] == null || ready["required"] != null || queued?["properties"]?["jobId"] == null)
+            return;
+
+        ready["not"] ??= new JsonObject { ["type"] = "object", ["required"] = new JsonArray("status", "jobId", "message") };
+    }
+
+    // Scalar embeds overlapping tier-specific documents. The "all" source contains the complete API.
+    private static JsonObject ReadDocument(string source)
     {
         if (source.AsSpan().TrimStart().StartsWith("{", StringComparison.Ordinal))
             return JsonNode.Parse(source)!.AsObject();
